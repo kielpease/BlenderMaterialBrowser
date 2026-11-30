@@ -1,0 +1,7 @@
+{
+  "source_repository": "https://github.com/kielpease/BlenderToolbar",
+  "source_toolbar_version": "0.1.28",
+  "tool_version": "0.1.0",
+  "package": "blender_material_browser",
+  "tested_source_zip_sha256": "ec2edcc810a6f8d436d9197f5ed60789e6daab7ada8726ed3c84b354c27de8c5"
+}

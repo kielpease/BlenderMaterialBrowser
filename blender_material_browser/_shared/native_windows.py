@@ -1,0 +1,61 @@
+"""Fit owned Windows frames with public Win32 APIs; no Blender memory access."""
+
+import ctypes
+from ctypes import wintypes
+import os
+import sys
+
+
+def _api():
+    if sys.platform != 'win32':
+        return None
+    api = ctypes.WinDLL('user32', use_last_error=True)
+    api.GetWindowThreadProcessId.argtypes = (wintypes.HWND, ctypes.POINTER(wintypes.DWORD))
+    api.GetWindowThreadProcessId.restype = wintypes.DWORD
+    api.GetClientRect.argtypes = (wintypes.HWND, ctypes.POINTER(wintypes.RECT))
+    api.GetWindowRect.argtypes = (wintypes.HWND, ctypes.POINTER(wintypes.RECT))
+    api.SetWindowPos.argtypes = (wintypes.HWND, wintypes.HWND, ctypes.c_int, ctypes.c_int,
+                                 ctypes.c_int, ctypes.c_int, wintypes.UINT)
+    api.IsWindow.argtypes = (wintypes.HWND,)
+    return api
+
+
+def process_windows() -> set[int]:
+    """Snapshot native window handles belonging exclusively to this Blender process."""
+    api = _api()
+    if api is None:
+        return set()
+    found = set()
+    callback_type = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+
+    @callback_type
+    def visit(handle, _parameter):
+        pid = wintypes.DWORD()
+        api.GetWindowThreadProcessId(handle, ctypes.byref(pid))
+        if pid.value == os.getpid():
+            found.add(int(handle))
+        return True
+
+    api.EnumWindows.argtypes = (callback_type, wintypes.LPARAM)
+    if not api.EnumWindows(visit, 0):
+        raise ctypes.WinError(ctypes.get_last_error())
+    return found
+
+
+def fit_client(handle: int, width: int, height: int) -> None:
+    """Resize one newly captured process-owned frame, preserving position/focus."""
+    api = _api()
+    if api is None or not handle or not api.IsWindow(handle):
+        return
+    pid = wintypes.DWORD()
+    api.GetWindowThreadProcessId(handle, ctypes.byref(pid))
+    if pid.value != os.getpid():
+        raise ValueError('The panel window no longer belongs to this Blender process')
+    client, outer = wintypes.RECT(), wintypes.RECT()
+    if not api.GetClientRect(handle, ctypes.byref(client)) or not api.GetWindowRect(handle, ctypes.byref(outer)):
+        raise ctypes.WinError(ctypes.get_last_error())
+    frame_x = outer.right - outer.left - client.right
+    frame_y = outer.bottom - outer.top - client.bottom
+    if not api.SetWindowPos(handle, None, 0, 0, width + frame_x, height + frame_y,
+                            0x0002 | 0x0004 | 0x0010):  # NOMOVE | NOZORDER | NOACTIVATE
+        raise ctypes.WinError(ctypes.get_last_error())
