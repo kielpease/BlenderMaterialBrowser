@@ -1,7 +1,6 @@
 """Scene material discovery and selected-graph opening without object selection changes."""
 
 import bpy
-from time import monotonic
 from bpy.app.handlers import persistent
 from ._shared import floating
 
@@ -50,11 +49,6 @@ def _frame_graphs():
         if job.get('show_browser'):
             sidebar = next((r for r in area.regions if r.type == 'UI'), None)
             if sidebar is not None and sidebar.width > 1:
-                if sidebar.alignment != 'LEFT':
-                    with bpy.context.temp_override(window=window, area=area, region=sidebar):
-                        bpy.ops.screen.region_flip()
-                    area.tag_redraw()
-                    continue  # Let native region geometry settle before fitting.
                 sidebar.active_panel_category = 'Scene Materials'
                 job['show_browser'] = False
         if space.node_tree is None:
@@ -66,14 +60,7 @@ def _frame_graphs():
             try:
                 with bpy.context.temp_override(window=window, area=area, region=region):
                     if bpy.ops.node.view_all.poll():
-                        if 'zoom_at' not in job:
-                            bpy.ops.node.view_all('EXEC_DEFAULT')
-                            job['zoom_at'] = monotonic() + bpy.context.preferences.view.smooth_view / 1000 + 0.1
-                            continue
-                        if monotonic() < job['zoom_at']:
-                            continue
-                        # Expand the view by 1/0.65 so nodes appear about 35% smaller.
-                        bpy.ops.view2d.zoom_out(zoomfacx=-0.175, zoomfacy=-0.175)
+                        bpy.ops.node.view_all('EXEC_DEFAULT')
                         _fit_jobs.pop(key, None)
                         continue
             except (RuntimeError, ReferenceError) as error:
@@ -155,7 +142,7 @@ def refresh_live_browser(context):
             item.name, item.material_id = material.name, str(material.as_pointer())
             item.object_count, item.has_nodes = count, material.node_tree is not None
             item.linked = material.library is not None
-            if material.node_tree == tree:
+            if tree is not None and material.node_tree == tree:
                 selected = len(settings.entries) - 1
                 entry = _graph_labels.get(context.window.as_pointer())
                 if entry and entry['area'] == context.area.as_pointer():
@@ -199,10 +186,63 @@ def _track_graph(window, area, material):
     """Label and schedule framing of a graph after creation or material switching."""
     tree = material.node_tree if material else None
     _fit_jobs[window.as_pointer()] = {'area': area.as_pointer(), 'tree': tree.as_pointer() if tree else 0, 'attempts': 0}
-    _graph_labels[window.as_pointer()] = {'area': area.as_pointer(), 'tree': tree.as_pointer() if tree else 0,
-                                         'name': material.name if material else 'Scene Materials'}
+    _graph_labels.setdefault(window.as_pointer(), {}).update(
+        area=area.as_pointer(), tree=tree.as_pointer() if tree else 0,
+        name=material.name if material else 'Scene Materials')
     if not bpy.app.timers.is_registered(_frame_graphs):
         bpy.app.timers.register(_frame_graphs, first_interval=0.25)
+
+
+def new_material(context, name):
+    """Create a persistent unassigned material and open it for editing."""
+    material = bpy.data.materials.new(name.strip() or 'Material')
+    material.use_fake_user = True
+    material.use_nodes = True
+    settings = getattr(context.screen, LIVE_SETTINGS)
+    settings.refreshing = True
+    try:
+        settings.include_unused = True
+    finally:
+        settings.refreshing = False
+    context.space_data.pin = True
+    context.space_data.node_tree = material.node_tree
+    _track_graph(context.window, context.area, material)
+    refresh_live_browser(context)
+
+
+def apply_selected_material(context):
+    """Assign the selected material datablock to editable source objects."""
+    settings = getattr(context.screen, LIVE_SETTINGS)
+    if settings.scene_id != str(context.scene.as_pointer()) or not 0 <= settings.selected < len(settings.entries):
+        raise ValueError('Choose a material in the browser first')
+    identifier = settings.entries[settings.selected].material_id
+    material = next((m for m in bpy.data.materials if str(m.as_pointer()) == identifier), None)
+    if material is None:
+        raise ValueError('Material removed; refresh the list')
+    source_id = _graph_labels[context.window.as_pointer()].get('source_window')
+    source = next((w for w in context.window_manager.windows if w.as_pointer() == source_id), None)
+    if source is None or source.scene != context.scene:
+        raise ValueError('The source window or scene changed; reopen Scene Materials')
+    with context.temp_override(window=source):
+        if context.mode != 'OBJECT':
+            raise ValueError('Switch the source viewport to Object Mode first')
+        objects = [obj for obj in source.view_layer.objects
+                   if obj.is_editable and obj.select_get(view_layer=source.view_layer)
+                   and hasattr(obj.data, 'materials')]
+        if not objects:
+            raise ValueError('Select an editable object that supports materials in the source viewport')
+        if any(not obj.material_slots and (not obj.data.is_editable or obj.data.users > 1)
+               for obj in objects):
+            raise ValueError('A selected object needs a material slot on editable, single-user data first')
+        for obj in objects:
+            if obj.material_slots:
+                slot = obj.material_slots[obj.active_material_index]
+                slot.link = 'OBJECT'
+                slot.material = material
+            else:
+                obj.data.materials.append(material)
+    refresh_live_browser(context)
+    return len(objects)
 
 
 def open_material_graph(context, material_id, viewport_id):
@@ -230,6 +270,7 @@ def open_scene_materials(context):
 
 
 def _open_material_graph(context, material_id, viewport_id):
+    source_window = context.window.as_pointer() if context.window else None
     material = next((mat for mat in bpy.data.materials if str(mat.as_pointer()) == material_id), None)
     if material_id and (material is None or material.node_tree is None):
         return 'The material is unavailable or does not have a node graph'
@@ -259,11 +300,8 @@ def _open_material_graph(context, material_id, viewport_id):
         space.show_region_ui = True
         space.show_region_toolbar = False
         _track_graph(window, area, material)
+        _graph_labels[window.as_pointer()]['source_window'] = source_window
         _fit_jobs[window.as_pointer()]['show_browser'] = True
-        settings = getattr(window.screen, LIVE_SETTINGS)
-        settings.refreshing = True
-        settings.include_unused = bool(material and material not in dict(scene_materials(context.scene)))
-        settings.refreshing = False
         refresh_live_browser(context)
     area.tag_redraw()
     return None

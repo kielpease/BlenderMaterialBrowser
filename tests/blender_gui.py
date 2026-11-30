@@ -35,9 +35,9 @@ def tick():
                 assert [(a.as_pointer(), a.type) for a in source.screen.areas] == source_areas
                 assert panel.screen.areas[0].type == 'NODE_EDITOR'
                 assert panel.screen.areas[0].spaces.active.node_tree is None
-                assert not panel.screen.blender_material_browser.entries
+                assert panel.screen.blender_material_browser.include_unused
                 sidebar = next(r for r in panel.screen.areas[0].regions if r.type == 'UI')
-                assert sidebar.width > 1 and sidebar.alignment == 'LEFT'
+                assert sidebar.width > 1 and sidebar.alignment == 'RIGHT'
             elif phase == 2:
                 panel = next(w for w in bpy.context.window_manager.windows if w != source)
                 with bpy.context.temp_override(window=panel, area=panel.screen.areas[0]):

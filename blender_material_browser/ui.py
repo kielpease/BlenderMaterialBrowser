@@ -3,7 +3,7 @@
 import bpy
 from ._shared import floating
 from ._shared.editors import open_properties
-from .actions import (scene_materials, open_material_graph, graph_label,
+from .actions import (apply_selected_material, new_material, scene_materials, open_material_graph, graph_label,
                       choose_live_material, refresh_live_browser, LIVE_SETTINGS, is_graph_browser)
 
 
@@ -47,7 +47,7 @@ def _live_filter_changed(self, context):
 class BLENDERTOOLBAR_MATERIALS_PG_live_browser(bpy.types.PropertyGroup):
     entries: bpy.props.CollectionProperty(type=BLENDERTOOLBAR_MATERIALS_PG_material_entry)
     selected: bpy.props.IntProperty(default=-1, min=-1, update=_live_selected)
-    include_unused: bpy.props.BoolProperty(name='Include Unused Materials', update=_live_filter_changed)
+    include_unused: bpy.props.BoolProperty(name='Include Unused Materials', default=True, update=_live_filter_changed)
     scene_id: bpy.props.StringProperty(options={'HIDDEN', 'SKIP_SAVE'})
     refreshing: bpy.props.BoolProperty(default=False, options={'HIDDEN', 'SKIP_SAVE'})
     message: bpy.props.StringProperty(options={'HIDDEN', 'SKIP_SAVE'})
@@ -91,6 +91,8 @@ class BLENDERTOOLBAR_MATERIALS_PT_live_browser(bpy.types.Panel):
         layout.label(text='Click a material to edit its original nodes.')
         layout.prop(settings, 'include_unused')
         layout.operator('blender_material_browser.refresh_live', icon='FILE_REFRESH')
+        layout.operator('blender_material_browser.new_material', icon='ADD')
+        layout.operator('blender_material_browser.apply_selected', icon='CHECKMARK')
         column = layout.column()
         column.enabled = settings.scene_id == str(context.scene.as_pointer())
         column.template_list('BLENDERTOOLBAR_MATERIALS_UL_live_materials', '', settings,
@@ -100,6 +102,43 @@ class BLENDERTOOLBAR_MATERIALS_PT_live_browser(bpy.types.Panel):
             layout.label(text='Scene changed; refresh the list.', icon='ERROR')
         if settings.message:
             layout.label(text=settings.message, icon='INFO')
+
+
+class BLENDERTOOLBAR_MATERIALS_OT_new_material(bpy.types.Operator):
+    bl_idname = 'blender_material_browser.new_material'
+    bl_label = 'New Material'
+    bl_options = {'UNDO'}
+    name: bpy.props.StringProperty(name='Name', default='Material')
+
+    @classmethod
+    def poll(cls, context):
+        return is_graph_browser(context)
+
+    def invoke(self, context, event):
+        return context.window_manager.invoke_props_dialog(self)
+
+    def execute(self, context):
+        new_material(context, self.name)
+        return {'FINISHED'}
+
+
+class BLENDERTOOLBAR_MATERIALS_OT_apply_selected(bpy.types.Operator):
+    bl_idname = 'blender_material_browser.apply_selected'
+    bl_label = 'Apply to Selected Objects'
+    bl_options = {'UNDO'}
+
+    @classmethod
+    def poll(cls, context):
+        return is_graph_browser(context)
+
+    def execute(self, context):
+        try:
+            count = apply_selected_material(context)
+        except (ValueError, RuntimeError) as error:
+            self.report({'WARNING'}, str(error))
+            return {'CANCELLED'}
+        self.report({'INFO'}, f'Applied material to {count} object(s)')
+        return {'FINISHED'}
 
 
 def _refresh_materials(self, context):
@@ -131,7 +170,7 @@ class BLENDERTOOLBAR_MATERIALS_OT_open_material_nodes(bpy.types.Operator):
 class BLENDERTOOLBAR_MATERIALS_OT_scene_materials(bpy.types.Operator):
     bl_idname = 'blender_material_browser.open'
     bl_label = 'Scene Materials'
-    bl_description = 'Open the live Shader Editor with scene materials on the left'
+    bl_description = 'Open the live Shader Editor with the Scene Materials sidebar'
 
     def invoke(self, context, event):
         return self.execute(context)
@@ -159,5 +198,6 @@ class BLENDERTOOLBAR_MATERIALS_OT_full_properties(bpy.types.Operator):
 
 CLASSES = (BLENDERTOOLBAR_MATERIALS_PG_material_entry, BLENDERTOOLBAR_MATERIALS_UL_scene_materials,
            BLENDERTOOLBAR_MATERIALS_PG_live_browser, BLENDERTOOLBAR_MATERIALS_UL_live_materials,
-           BLENDERTOOLBAR_MATERIALS_OT_refresh_live, BLENDERTOOLBAR_MATERIALS_PT_live_browser,
+           BLENDERTOOLBAR_MATERIALS_OT_refresh_live, BLENDERTOOLBAR_MATERIALS_OT_new_material,
+           BLENDERTOOLBAR_MATERIALS_OT_apply_selected, BLENDERTOOLBAR_MATERIALS_PT_live_browser,
            BLENDERTOOLBAR_MATERIALS_OT_open_material_nodes, BLENDERTOOLBAR_MATERIALS_OT_scene_materials, BLENDERTOOLBAR_MATERIALS_OT_full_properties)

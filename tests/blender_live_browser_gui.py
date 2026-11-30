@@ -46,10 +46,11 @@ def tick():
                 with graph_context(first):
                     settings = first.screen.blender_material_browser
                     assert {m.name for m in materials} <= {i.name for i in settings.entries}
+                    assert unused.name in {i.name for i in settings.entries}
+                    settings.include_unused = False
                     assert unused.name not in {i.name for i in settings.entries}
                     sidebar = next(r for r in first.screen.areas[0].regions if r.type == 'UI')
-                    assert sidebar.x < first.screen.areas[0].width / 2
-                    assert sidebar.width > 1 and sidebar.active_panel_category == 'Scene Materials' and sidebar.alignment == 'LEFT'
+                    assert sidebar.width > 1 and sidebar.active_panel_category == 'Scene Materials' and sidebar.alignment == 'RIGHT'
                     region = bpy.context.region
                     def span():
                         return region.view2d.region_to_view(100, 0)[0] - region.view2d.region_to_view(0, 0)[0]
@@ -60,7 +61,7 @@ def tick():
                     fitted_span = span()
                     bpy.context.preferences.view.smooth_view = prior_smooth
                     ratio = fitted_span / zoomed_span
-                    assert 0.60 < ratio < 0.70, ratio
+                    assert 0.95 < ratio < 1.05, ratio
                     settings.selected = next(i for i, item in enumerate(settings.entries) if item.name == materials[1].name)
                     assert bpy.context.space_data.node_tree == materials[1].node_tree
                     assert bpy.context.space_data.pin
@@ -111,7 +112,7 @@ def tick():
                 assert not hasattr(bpy.types.Screen, actions.LIVE_SETTINGS)
                 assert first.screen.areas[0].spaces.active.node_tree == bpy.data.materials['Live material 0'].node_tree
                 report = {'passed': True, 'blender': bpy.app.version_string,
-                    'checks': ['direct launch without intermediate popup', 'left scene list', '35 percent measured zoom reduction', 'live original tree edits', 'switch without selection changes',
+                    'checks': ['direct launch without intermediate popup', 'right scene list', 'native graph framing', 'live original tree edits', 'switch without selection changes',
                                'unused toggle', 'refresh', 'independent windows', 'Undo/Redo browser recovery', 'disable preserves native graph']}
                 (ROOT/'dist/live-browser-report.json').write_text(json.dumps(report, indent=2))
                 print('LIVE_BROWSER_GUI_PASSED', report, flush=True)
