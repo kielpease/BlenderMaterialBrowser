@@ -3,7 +3,8 @@
 import bpy
 from ._shared import floating
 from ._shared.editors import open_properties
-from .actions import scene_materials, open_material_graph, graph_label
+from .actions import (scene_materials, open_material_graph, graph_label,
+                      choose_live_material, refresh_live_browser, LIVE_SETTINGS, is_graph_browser)
 
 
 def draw_material_header(self, context):
@@ -34,6 +35,73 @@ class BLENDERTOOLBAR_MATERIALS_UL_scene_materials(bpy.types.UIList):
         return flags, []
 
 
+def _live_selected(self, context):
+    choose_live_material(context, self)
+
+
+def _live_filter_changed(self, context):
+    if not self.refreshing and is_graph_browser(context):
+        refresh_live_browser(context)
+
+
+class BLENDERTOOLBAR_MATERIALS_PG_live_browser(bpy.types.PropertyGroup):
+    entries: bpy.props.CollectionProperty(type=BLENDERTOOLBAR_MATERIALS_PG_material_entry)
+    selected: bpy.props.IntProperty(default=-1, min=-1, update=_live_selected)
+    include_unused: bpy.props.BoolProperty(name='Include Unused Materials', update=_live_filter_changed)
+    scene_id: bpy.props.StringProperty(options={'HIDDEN', 'SKIP_SAVE'})
+    refreshing: bpy.props.BoolProperty(default=False, options={'HIDDEN', 'SKIP_SAVE'})
+    message: bpy.props.StringProperty(options={'HIDDEN', 'SKIP_SAVE'})
+
+
+class BLENDERTOOLBAR_MATERIALS_UL_live_materials(bpy.types.UIList):
+    def draw_item(self, context, layout, data, item, icon, active_data, active_propname, index):
+        row = layout.split(factor=0.88)
+        row.label(text=item.name, icon='MATERIAL')
+        row.label(text=str(item.object_count))
+
+    filter_items = BLENDERTOOLBAR_MATERIALS_UL_scene_materials.filter_items
+
+
+class BLENDERTOOLBAR_MATERIALS_OT_refresh_live(bpy.types.Operator):
+    bl_idname = 'blender_material_browser.refresh_live'
+    bl_label = 'Refresh Scene Materials'
+
+    @classmethod
+    def poll(cls, context):
+        return is_graph_browser(context)
+
+    def execute(self, context):
+        refresh_live_browser(context)
+        return {'FINISHED'}
+
+
+class BLENDERTOOLBAR_MATERIALS_PT_live_browser(bpy.types.Panel):
+    bl_label = 'Scene Materials'
+    bl_space_type = 'NODE_EDITOR'
+    bl_region_type = 'UI'
+    bl_category = 'Scene Materials'
+
+    @classmethod
+    def poll(cls, context):
+        return is_graph_browser(context)
+
+    def draw(self, context):
+        layout = self.layout
+        settings = getattr(context.screen, LIVE_SETTINGS)
+        layout.label(text='Click a material to edit its original nodes.')
+        layout.prop(settings, 'include_unused')
+        layout.operator('blender_material_browser.refresh_live', icon='FILE_REFRESH')
+        column = layout.column()
+        column.enabled = settings.scene_id == str(context.scene.as_pointer())
+        column.template_list('BLENDERTOOLBAR_MATERIALS_UL_live_materials', '', settings,
+                             'entries', settings, 'selected', rows=12)
+        layout.label(text=f'Editing: {graph_label(context) or "Choose a material"}')
+        if not column.enabled:
+            layout.label(text='Scene changed; refresh the list.', icon='ERROR')
+        if settings.message:
+            layout.label(text=settings.message, icon='INFO')
+
+
 def _refresh_materials(self, context):
     self.entries.clear()
     for material, count in scene_materials(context.scene, self.include_unused):
@@ -62,47 +130,18 @@ class BLENDERTOOLBAR_MATERIALS_OT_open_material_nodes(bpy.types.Operator):
 
 class BLENDERTOOLBAR_MATERIALS_OT_scene_materials(bpy.types.Operator):
     bl_idname = 'blender_material_browser.open'
-    bl_label = 'Material Browser'
-    entries: bpy.props.CollectionProperty(type=BLENDERTOOLBAR_MATERIALS_PG_material_entry)
-    selected: bpy.props.IntProperty(default=0)
-    include_unused: bpy.props.BoolProperty(name='Include Materials Unused in This Scene', update=_refresh_materials)
-    viewport_id: bpy.props.StringProperty(options={'HIDDEN'})
-
-    cancel = floating.cancel_window
-    modal = floating.modal
+    bl_label = 'Scene Materials'
+    bl_description = 'Open the live Shader Editor with scene materials on the left'
 
     def invoke(self, context, event):
-        opening = floating.begin(self, context)
-        if opening is not None:
-            return opening
-        self.viewport_id = floating.source_area_id(context)
-        _refresh_materials(self, context)
-        return floating.show(self, context, width=640, confirm_text='Close')
+        return self.execute(context)
 
-    def draw(self, context):
-        layout = self.layout
-        layout.prop(self.properties, 'include_unused')
-        layout.template_list('BLENDERTOOLBAR_MATERIALS_UL_scene_materials', '', self.properties, 'entries', self.properties, 'selected', rows=8)
-        if not self.entries:
-            layout.label(text='No materials are assigned to objects in this scene.')
-        if 0 <= self.selected < len(self.entries):
-            material = self.entries[self.selected]
-            if material is not None:
-                row = layout.row()
-                row.enabled = material.has_nodes
-                command = row.operator('blender_material_browser.open_material_nodes', text='Open Selected Material Node Graph', icon='NODE_MATERIAL')
-                command.material_id, command.viewport_id = material.material_id, self.viewport_id
-                if material.linked:
-                    layout.label(text='Linked material: inspect the graph; editing may be restricted.')
-                if not material.has_nodes:
-                    layout.label(text='This material has no node graph. Enable nodes in Material Properties.')
-        row = layout.row()
-        row.enabled = context.active_object is not None
-        command = row.operator('blender_material_browser.full_properties', text='Active Object Material Properties')
-
-
-    @floating.close_on_finish
     def execute(self, context):
+        from .actions import open_scene_materials
+        error = open_scene_materials(context)
+        if error:
+            self.report({'WARNING'}, error)
+            return {'CANCELLED'}
         return {'FINISHED'}
 
 
@@ -119,4 +158,6 @@ class BLENDERTOOLBAR_MATERIALS_OT_full_properties(bpy.types.Operator):
 
 
 CLASSES = (BLENDERTOOLBAR_MATERIALS_PG_material_entry, BLENDERTOOLBAR_MATERIALS_UL_scene_materials,
+           BLENDERTOOLBAR_MATERIALS_PG_live_browser, BLENDERTOOLBAR_MATERIALS_UL_live_materials,
+           BLENDERTOOLBAR_MATERIALS_OT_refresh_live, BLENDERTOOLBAR_MATERIALS_PT_live_browser,
            BLENDERTOOLBAR_MATERIALS_OT_open_material_nodes, BLENDERTOOLBAR_MATERIALS_OT_scene_materials, BLENDERTOOLBAR_MATERIALS_OT_full_properties)

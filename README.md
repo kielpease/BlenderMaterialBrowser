@@ -1,49 +1,44 @@
-# BlenderMaterialBrowser
+# Scene Materials
 
-Independent Blender add-on, development version 0.1.0. No BlenderToolbar or
-separate library installation is required. Shared window support is vendored
-inside `blender_material_browser/_shared/` and can be maintained within this project.
+Independent add-on, stable prototype version **0.1.3**. The package/operator namespace
+remains `blender_material_browser`; BlenderToolbar is optional.
 
 ## Build and install
 
-```powershell
-python scripts/build_addon.py
-```
+Run `python scripts/build_addon.py` in the independent project, or
+`python scripts/build_tools.py --tool material_browser` in the toolbar repository.
+Install `blender_material_browser-0.1.3.zip` through Blender Preferences > Add-ons >
+Install from Disk. Save your work and restart Blender after replacing the add-on.
 
-Install `dist/blender_material_browser-0.1.0.zip` through Blender Preferences > Add-ons >
-Install from Disk, then enable the add-on. Press F3 and search for **Material Browser**.
-Save your work and restart Blender after replacing an installed version.
+## Use
 
-## Use and development
+Press F3 and search **Scene Materials**, or use the toolbar's Materials button.
+It opens the live Shader Editor directly, with the Scene Materials list on the
+left. The active object's material is preferred, then an available scene material.
+A scene without material graphs opens an empty editor and list.
 
+Click a list row to edit the original material graph. Object selection, active
+object and active material slot are preserved. Each material is framed with nodes
+about **35% smaller** than the previous fit-to-view default; manual navigation
+remains available. Separate windows have independent list selections.
 
-F3 command: **Material Browser**. Operator: `blender_material_browser.open`.
+**Refresh Scene Materials** updates the list after adding, deleting or reassigning
+materials. **Include Unused Materials** also lists material datablocks not assigned
+to scene object slots. The list has native search/filter and scrolling controls.
+Linked data may be read-only; materials without nodes report that no graph is
+available. Graph edits use native Blender Undo/Redo.
 
-The browser lists distinct materials used by scene objects, including hidden
-objects. Include Materials Unused in This Scene expands the list to file materials.
-Choose a material and open its full pinned Shader Editor graph. Browsing preserves
-object selection and assignments; the graph stays open as a normal editor when
-this add-on is disabled. Materials with no node graph show a status. Linked
-materials may be read-only. Active Object Material Properties remains available.
+These are normal native editor windows with OS close controls. Disabling the
+add-on removes its sidebar and callbacks while leaving the native graphs open.
+The add-on does not change your startup file or the source workspace. The toolbar
+retains its earlier compatibility popup when this independent add-on is disabled.
 
-Develop browsing/graph policy in `actions.py`, UI fields and commands in `ui.py`,
-and resource lifecycle in `registration.py`.
+Tested on Windows in Blender **5.2.5 LTS**. Exact 5.2.4 and wider DPI/platform
+coverage remain unverified. See VALIDATION.md in the independent project or
+DEVELOPMENT_SETUP.md in the toolbar repository for checks.
 
-`config.py` owns stable identifiers and initial window size. `_shared/` owns native
-window lifecycle, source context checks, and compact Windows frame sizing. Keep
-the operator namespace stable so toolbar launchers and other integrations work.
-Window positions are session-only. Native titles remain Text Editor. X or Escape
-closes the panel; live scene settings are not reverted. Other platforms keep the
-source editor's initial frame size, and manual resizing does not reflow the UI.
+## Approved stable snapshot
 
-## Verification
-
-```powershell
-blender --background --factory-startup --python-exit-code 1 --python tests/blender_runtime.py
-blender --factory-startup --python-exit-code 1 --python tests/blender_gui.py
-```
-
-Initial extraction passed integration and GUI checks on Blender 5.2.5 LTS
-(5f2fd03c4701). Target Blender 5.2.4 LTS remains unverified. See VALIDATION.md.
-These are development packages; public licensing/distribution and stable release
-acceptance remain separate decisions. No license grant is invented by this export.
+Promoted on 2026-11-30. Download the ZIP and checksum in [stable/](stable/README.md).
+The repository remains private. Runtime verification used Blender 5.2.5 LTS;
+exact 5.2.4 remains unverified.

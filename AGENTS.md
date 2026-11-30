@@ -15,3 +15,6 @@ need the Undo GUI check. Report the actual Blender build used; 5.2.5 was tested,
 exact 5.2.4 is unverified. Do not commit personal preferences/layouts, startup
 workspaces, generated previews, caches or build ZIPs. License/public release and
 new distribution decisions remain separate from normal development.
+
+The user approved the 0.1.3 stable archive under stable/ on 2026-11-30.
+Keep generated iteration ZIPs in ignored dist/; only approved stable snapshots belong in Git.

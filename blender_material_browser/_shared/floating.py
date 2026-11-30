@@ -10,6 +10,7 @@ from ..config import NAMESPACE, PANEL_ID, WINDOW_WIDTH, WINDOW_HEIGHT
 _windows = {}
 _closing = set()
 _canvases = set()
+_recover_after_load = False
 CANVAS_MARKER = f'{NAMESPACE}_panel_canvas'
 
 
@@ -100,6 +101,14 @@ def begin(operator, context):
             space.show_region_footer = False
             space.show_region_ui = False
             space.show_line_numbers = False
+            # Fullscreen this editor only, retaining the OS frame and source workspace.
+            # Unlike hidden-region flags alone, this removes their reveal arrows.
+            region = next(r for r in area.regions if r.type == 'WINDOW')
+            with context.temp_override(region=region):
+                if bpy.ops.screen.screen_full_area(use_hide_panels=True) != {'FINISHED'}:
+                    raise ValueError('Blender could not hide the panel editor chrome')
+            area = window.screen.areas[0]
+            window.screen[CANVAS_MARKER] = True
             _windows[window.as_pointer()] = {**origin, 'operator': identifier,
                                              'area': area.as_pointer(), 'canvas': canvas.name,
                                              'native_handle': next(iter(native_new)) if len(native_new) == 1 else 0,
@@ -127,7 +136,7 @@ def begin(operator, context):
 def show(operator, context, width=600, confirm_text=''):
     """Keep native controls open without the dialog API's automatic Cancel footer."""
     entry = _windows[context.window.as_pointer()]
-    entry.update(owner=operator, width=width,
+    entry.update(owner=operator, title=operator.bl_label, width=width,
                  confirm_text='' if confirm_text == 'Close' else confirm_text)
     bpy.ops.wm.call_panel(name=PANEL_ID, keep_open=True)
     context.window_manager.modal_handler_add(operator)
@@ -184,7 +193,23 @@ def _detach_canvas(name):
 
 
 def _maintain():
+    global _recover_after_load
     live = {w.as_pointer(): w for w in bpy.context.window_manager.windows}
+    if _recover_after_load:
+        _recover_after_load = False
+        for key, window in live.items():
+            if len(window.screen.areas) != 1:
+                continue
+            area = window.screen.areas[0]
+            if area.type != 'TEXT_EDITOR':
+                continue
+            text = area.spaces.active.text
+            if window.screen.get(CANVAS_MARKER) or (text is not None and text.get(CANVAS_MARKER)):
+                entry = _windows.setdefault(key, {'operator': ''})
+                entry.update(area=area.as_pointer(), canvas=text.name if text else '', close_after_load=True)
+                if text is not None:
+                    _canvases.add(text.name)
+                _closing.add(key)
     for key in list(_windows):
         if key not in live or key in _closing:
             entry = _windows.pop(key)
@@ -194,15 +219,38 @@ def _maintain():
             owned = (area is not None and area.type == 'TEXT_EDITOR' and area.spaces.active.text is not None
                      and area.spaces.active.text.name == entry['canvas']
                      and area.spaces.active.text.get(CANVAS_MARKER))
+            if window is not None and entry.get('close_after_load'):
+                # File reading can restore this same owned native frame with an
+                # entirely new editor/area, so its old canvas identity cannot match.
+                area = window.screen.areas[0]
+                owned = True
             _detach_canvas(entry['canvas'])
+            if window is not None and CANVAS_MARKER in window.screen:
+                del window.screen[CANVAS_MARKER]
             if owned:
-                with bpy.context.temp_override(window=window, area=area):
-                    bpy.ops.wm.window_close()
+                with bpy.context.temp_override(window=window, area=area,
+                        region=next(r for r in area.regions if r.type == 'WINDOW')):
+                    if len(bpy.context.window_manager.windows) > 1:
+                        bpy.ops.wm.window_close()
+                    else:
+                        # Cleanup must never quit the last application window.
+                        if window.screen.show_fullscreen:
+                            bpy.ops.screen.screen_full_area(use_hide_panels=True)
+                        window.screen.areas[0].spaces.active.show_region_header = True
             for other in bpy.context.window_manager.windows:
                 for area in other.screen.areas:
                     area.tag_redraw()
     _discard_canvas()
     for key, entry in _windows.items():
+        if entry.get('title') and entry.get('native_handle'):
+            window = live.get(key)
+            area = next((a for a in window.screen.areas if a.as_pointer() == entry['area']), None) if window else None
+            if area is not None and area.type == 'TEXT_EDITOR' and area.spaces.active.text is not None and area.spaces.active.text.get(CANVAS_MARKER):
+                try:
+                    native_windows.set_title(entry['native_handle'], entry['title'])
+                except (OSError, ValueError) as error:
+                    print(f'Panel title update failed: {error}')
+                    entry['native_handle'] = 0
         if 'pending_invoke' in entry:
             window = live.get(key)
             if window is None:
@@ -232,12 +280,18 @@ def _maintain():
 @persistent
 def on_load(*_args):
     """Queue owned panel closure before file loading invalidates source identities."""
+    for entry in _windows.values():
+        entry['close_after_load'] = True
     _closing.update(_windows)
 
 
 @persistent
 def after_load(*_args):
-    if _windows and not bpy.app.timers.is_registered(_maintain):
+    global _recover_after_load
+    # Native windows are matched after load_post. Inspect them on the next
+    # event-loop turn, before old canvas references are detached.
+    _recover_after_load = True
+    if not bpy.app.timers.is_registered(_maintain):
         bpy.app.timers.register(_maintain, first_interval=0.1)
 
 

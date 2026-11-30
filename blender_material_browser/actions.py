@@ -1,11 +1,23 @@
 """Scene material discovery and selected-graph opening without object selection changes."""
 
 import bpy
+from time import monotonic
 from bpy.app.handlers import persistent
 from ._shared import floating
 
 _fit_jobs = {}
 _graph_labels = {}
+LIVE_SETTINGS = 'blender_material_browser'
+
+
+def is_graph_browser(context):
+    """Identify the owned editor even when its pinned material was removed."""
+    if context.window is None or context.area is None:
+        return False
+    entry = _graph_labels.get(context.window.as_pointer())
+    return bool(entry and entry['area'] == context.area.as_pointer()
+                and context.area.type == 'NODE_EDITOR'
+                and context.space_data.tree_type == 'ShaderNodeTree')
 
 
 def graph_label(context):
@@ -30,17 +42,38 @@ def _frame_graphs():
             _graph_labels.pop(key, None)
             continue
         space = area.spaces.active
-        if space.node_tree is None or space.node_tree.as_pointer() != job['tree']:
+        if (space.node_tree.as_pointer() if space.node_tree else 0) != job['tree']:
             _fit_jobs.pop(key, None)
             continue
         job['attempts'] += 1
         region = next((r for r in area.regions if r.type == 'WINDOW'), None)
+        if job.get('show_browser'):
+            sidebar = next((r for r in area.regions if r.type == 'UI'), None)
+            if sidebar is not None and sidebar.width > 1:
+                if sidebar.alignment != 'LEFT':
+                    with bpy.context.temp_override(window=window, area=area, region=sidebar):
+                        bpy.ops.screen.region_flip()
+                    area.tag_redraw()
+                    continue  # Let native region geometry settle before fitting.
+                sidebar.active_panel_category = 'Scene Materials'
+                job['show_browser'] = False
+        if space.node_tree is None:
+            if not job.get('show_browser'):
+                _fit_jobs.pop(key, None)
+            continue
         ready = any(node.dimensions.x > 0 for node in space.node_tree.nodes) or not space.node_tree.nodes
         if region is not None and ready:
             try:
                 with bpy.context.temp_override(window=window, area=area, region=region):
                     if bpy.ops.node.view_all.poll():
-                        bpy.ops.node.view_all('EXEC_DEFAULT')
+                        if 'zoom_at' not in job:
+                            bpy.ops.node.view_all('EXEC_DEFAULT')
+                            job['zoom_at'] = monotonic() + bpy.context.preferences.view.smooth_view / 1000 + 0.1
+                            continue
+                        if monotonic() < job['zoom_at']:
+                            continue
+                        # Expand the view by 1/0.65 so nodes appear about 35% smaller.
+                        bpy.ops.view2d.zoom_out(zoomfacx=-0.175, zoomfacy=-0.175)
                         _fit_jobs.pop(key, None)
                         continue
             except (RuntimeError, ReferenceError) as error:
@@ -56,10 +89,45 @@ def _frame_graphs():
 @persistent
 def cancel_framing(*_args):
     """Remove bounded graph-framing callbacks on load and unregister."""
-    if bpy.app.timers.is_registered(_frame_graphs):
-        bpy.app.timers.unregister(_frame_graphs)
+    for callback in (_frame_graphs, _recover_history):
+        if bpy.app.timers.is_registered(callback):
+            bpy.app.timers.unregister(callback)
     _fit_jobs.clear()
     _graph_labels.clear()
+
+
+@persistent
+def refresh_after_history(*_args):
+    """Repair session tree identities after Undo/Redo remaps Blender datablocks."""
+    if _graph_labels and not bpy.app.timers.is_registered(_recover_history):
+        bpy.app.timers.register(_recover_history, first_interval=0.2)
+
+
+def _recover_history():
+    """Wait for native editor remapping before restoring the owned browser state."""
+    for window in bpy.context.window_manager.windows:
+        previous = _graph_labels.get(window.as_pointer())
+        if previous is None:
+            continue
+        area = next((a for a in window.screen.areas if a.as_pointer() == previous['area']), None)
+        if area is None and len(window.screen.areas) == 1:
+            area = window.screen.areas[0]
+        if area is None or area.type != 'NODE_EDITOR':
+            continue
+        space = area.spaces.active
+        if space.type != 'NODE_EDITOR' or not space.pin:
+            continue
+        material = next((m for m in bpy.data.materials if m.node_tree and m.node_tree == space.node_tree), None)
+        if material is None:
+            material = bpy.data.materials.get(previous['name'])
+        if material is None or material.node_tree is None:
+            continue
+        space.node_tree = material.node_tree
+        _graph_labels[window.as_pointer()] = {'area': area.as_pointer(),
+            'tree': material.node_tree.as_pointer(), 'name': material.name}
+        with bpy.context.temp_override(window=window, area=area):
+            refresh_live_browser(bpy.context)
+        area.tag_redraw()
 
 
 def scene_materials(scene, include_unused=False):
@@ -74,6 +142,69 @@ def scene_materials(scene, include_unused=False):
     return sorted(uses.items(), key=lambda pair: (pair[0].name.casefold(), pair[0].as_pointer()))
 
 
+def refresh_live_browser(context):
+    """Snapshot scene materials for this graph screen, without changing selection."""
+    settings = getattr(context.screen, LIVE_SETTINGS)
+    tree = context.space_data.node_tree
+    settings.refreshing = True
+    try:
+        settings.entries.clear()
+        selected = -1
+        for material, count in scene_materials(context.scene, settings.include_unused):
+            item = settings.entries.add()
+            item.name, item.material_id = material.name, str(material.as_pointer())
+            item.object_count, item.has_nodes = count, material.node_tree is not None
+            item.linked = material.library is not None
+            if material.node_tree == tree:
+                selected = len(settings.entries) - 1
+                entry = _graph_labels.get(context.window.as_pointer())
+                if entry and entry['area'] == context.area.as_pointer():
+                    entry['name'] = material.name
+        settings.selected = selected
+        settings.scene_id = str(context.scene.as_pointer())
+        settings.message = ''
+    finally:
+        settings.refreshing = False
+
+
+def choose_live_material(context, settings):
+    """Pin the chosen original tree in the current owned graph editor."""
+    if settings.refreshing:
+        return
+    if (context.area is None or context.area.type != 'NODE_EDITOR'
+            or not is_graph_browser(context)):
+        return
+    if settings.scene_id != str(context.scene.as_pointer()):
+        settings.message = 'Scene changed; refresh the material list'
+        return
+    if not 0 <= settings.selected < len(settings.entries):
+        return
+    identifier = settings.entries[settings.selected].material_id
+    material = next((m for m in bpy.data.materials if str(m.as_pointer()) == identifier), None)
+    if material is None:
+        settings.message = 'Material removed; refresh the list'
+        return
+    if material.node_tree is None:
+        settings.message = 'No node graph; previous graph remains visible'
+        return
+    space = context.space_data
+    space.pin = True
+    space.node_tree = material.node_tree
+    settings.message = 'Linked material: editing may be restricted' if material.library else ''
+    _track_graph(context.window, context.area, material)
+    context.area.tag_redraw()
+
+
+def _track_graph(window, area, material):
+    """Label and schedule framing of a graph after creation or material switching."""
+    tree = material.node_tree if material else None
+    _fit_jobs[window.as_pointer()] = {'area': area.as_pointer(), 'tree': tree.as_pointer() if tree else 0, 'attempts': 0}
+    _graph_labels[window.as_pointer()] = {'area': area.as_pointer(), 'tree': tree.as_pointer() if tree else 0,
+                                         'name': material.name if material else 'Scene Materials'}
+    if not bpy.app.timers.is_registered(_frame_graphs):
+        bpy.app.timers.register(_frame_graphs, first_interval=0.25)
+
+
 def open_material_graph(context, material_id, viewport_id):
     """Open the exact material tree pinned in a new Shader Editor window."""
     try:
@@ -83,9 +214,24 @@ def open_material_graph(context, material_id, viewport_id):
         return str(error)
 
 
+def open_scene_materials(context):
+    """Open the live scene editor directly, including scenes without materials."""
+    try:
+        with floating.invocation_context(context) as source:
+            if bpy.app.background or source.window is None:
+                return 'Scene Materials requires an interactive Blender window'
+            available = [m for m, _count in scene_materials(source.scene) if m.node_tree]
+            active = source.active_object.active_material if source.active_object else None
+            material = active if active in available else next(iter(available), None)
+            area = max(source.screen.areas, key=lambda item: item.width * item.height)
+            return _open_material_graph(source, str(material.as_pointer()) if material else '', str(area.as_pointer()))
+    except (ValueError, RuntimeError) as error:
+        return str(error)
+
+
 def _open_material_graph(context, material_id, viewport_id):
     material = next((mat for mat in bpy.data.materials if str(mat.as_pointer()) == material_id), None)
-    if material is None or material.node_tree is None:
+    if material_id and (material is None or material.node_tree is None):
         return 'The material is unavailable or does not have a node graph'
     viewport = next((a for a in context.screen.areas
                      if str(a.as_pointer()) == viewport_id), None)
@@ -109,13 +255,15 @@ def _open_material_graph(context, material_id, viewport_id):
         space.tree_type = 'ShaderNodeTree'
         space.shader_type = 'OBJECT'
         space.pin = True
-        space.node_tree = material.node_tree
-        space.show_region_ui = False
+        space.node_tree = material.node_tree if material else None
+        space.show_region_ui = True
         space.show_region_toolbar = False
-    _fit_jobs[window.as_pointer()] = {'area': area.as_pointer(), 'tree': material.node_tree.as_pointer(), 'attempts': 0}
-    _graph_labels[window.as_pointer()] = {'area': area.as_pointer(), 'tree': material.node_tree.as_pointer(),
-                                         'name': material.name}
-    if not bpy.app.timers.is_registered(_frame_graphs):
-        bpy.app.timers.register(_frame_graphs, first_interval=0.25)
+        _track_graph(window, area, material)
+        _fit_jobs[window.as_pointer()]['show_browser'] = True
+        settings = getattr(window.screen, LIVE_SETTINGS)
+        settings.refreshing = True
+        settings.include_unused = bool(material and material not in dict(scene_materials(context.scene)))
+        settings.refreshing = False
+        refresh_live_browser(context)
     area.tag_redraw()
     return None
