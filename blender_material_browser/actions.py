@@ -104,14 +104,16 @@ def _recover_history():
         space = area.spaces.active
         if space.type != 'NODE_EDITOR' or not space.pin:
             continue
-        material = next((m for m in bpy.data.materials if m.node_tree and m.node_tree == space.node_tree), None)
-        if material is None:
-            material = bpy.data.materials.get(previous['name'])
-        if material is None or material.node_tree is None:
-            continue
-        space.node_tree = material.node_tree
-        _graph_labels[window.as_pointer()] = {'area': area.as_pointer(),
-            'tree': material.node_tree.as_pointer(), 'name': material.name}
+        if space.shader_type == 'WORLD':
+            shader = window.scene.world
+        else:
+            shader = next((m for m in bpy.data.materials if m.node_tree == space.node_tree), None)
+            if shader is None:
+                shader = bpy.data.materials.get(previous['name'])
+        if shader is not None and shader.node_tree is not None:
+            space.node_tree = shader.node_tree
+            previous.update(area=area.as_pointer(), tree=shader.node_tree.as_pointer(),
+                            name=f'World: {shader.name}' if space.shader_type == 'WORLD' else shader.name)
         with bpy.context.temp_override(window=window, area=area):
             refresh_live_browser(bpy.context)
         area.tag_redraw()
@@ -137,6 +139,14 @@ def refresh_live_browser(context):
     try:
         settings.entries.clear()
         selected = -1
+        world = context.scene.world
+        if world is not None:
+            item = settings.entries.add()
+            item.name, item.material_id = f'World: {world.name}', str(world.as_pointer())
+            item.is_world, item.has_nodes = True, world.node_tree is not None
+            item.linked = world.library is not None
+            if tree is not None and world.node_tree == tree:
+                selected = 0
         for material, count in scene_materials(context.scene, settings.include_unused):
             item = settings.entries.add()
             item.name, item.material_id = material.name, str(material.as_pointer())
@@ -166,19 +176,25 @@ def choose_live_material(context, settings):
         return
     if not 0 <= settings.selected < len(settings.entries):
         return
-    identifier = settings.entries[settings.selected].material_id
-    material = next((m for m in bpy.data.materials if str(m.as_pointer()) == identifier), None)
-    if material is None:
-        settings.message = 'Material removed; refresh the list'
+    item = settings.entries[settings.selected]
+    if item.is_world:
+        shader = context.scene.world
+        if shader is not None and str(shader.as_pointer()) != item.material_id:
+            shader = None
+    else:
+        shader = next((m for m in bpy.data.materials if str(m.as_pointer()) == item.material_id), None)
+    if shader is None:
+        settings.message = 'Shader changed or was removed; refresh the list'
         return
-    if material.node_tree is None:
+    if shader.node_tree is None:
         settings.message = 'No node graph; previous graph remains visible'
         return
     space = context.space_data
+    space.shader_type = 'WORLD' if item.is_world else 'OBJECT'
     space.pin = True
-    space.node_tree = material.node_tree
-    settings.message = 'Linked material: editing may be restricted' if material.library else ''
-    _track_graph(context.window, context.area, material)
+    space.node_tree = shader.node_tree
+    settings.message = 'Linked shader: editing may be restricted' if shader.library else ''
+    _track_graph(context.window, context.area, shader)
     context.area.tag_redraw()
 
 
@@ -188,7 +204,8 @@ def _track_graph(window, area, material):
     _fit_jobs[window.as_pointer()] = {'area': area.as_pointer(), 'tree': tree.as_pointer() if tree else 0, 'attempts': 0}
     _graph_labels.setdefault(window.as_pointer(), {}).update(
         area=area.as_pointer(), tree=tree.as_pointer() if tree else 0,
-        name=material.name if material else 'Scene Materials')
+        name=(f'World: {material.name}' if isinstance(material, bpy.types.World)
+              else material.name if material else 'Scene Materials'))
     if not bpy.app.timers.is_registered(_frame_graphs):
         bpy.app.timers.register(_frame_graphs, first_interval=0.25)
 
@@ -204,6 +221,7 @@ def new_material(context, name):
         settings.include_unused = True
     finally:
         settings.refreshing = False
+    context.space_data.shader_type = 'OBJECT'
     context.space_data.pin = True
     context.space_data.node_tree = material.node_tree
     _track_graph(context.window, context.area, material)
@@ -215,7 +233,10 @@ def apply_selected_material(context):
     settings = getattr(context.screen, LIVE_SETTINGS)
     if settings.scene_id != str(context.scene.as_pointer()) or not 0 <= settings.selected < len(settings.entries):
         raise ValueError('Choose a material in the browser first')
-    identifier = settings.entries[settings.selected].material_id
+    item = settings.entries[settings.selected]
+    if item.is_world:
+        raise ValueError('Choose an object material to apply; the World shader belongs to the scene')
+    identifier = item.material_id
     material = next((m for m in bpy.data.materials if str(m.as_pointer()) == identifier), None)
     if material is None:
         raise ValueError('Material removed; refresh the list')

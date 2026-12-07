@@ -3,7 +3,7 @@
 bl_info = {
     'name': 'Scene Materials',
     'description': 'Independent floating tool; BlenderToolbar is optional',
-    'version': (0, 1, 5),
+    'version': (0, 1, 6),
     'blender': (5, 2, 0),
     'category': 'Interface',
     'warning': 'Development prototype',

@@ -15,6 +15,7 @@ def draw_material_header(self, context):
 
 class BLENDERTOOLBAR_MATERIALS_PG_material_entry(bpy.types.PropertyGroup):
     material_id: bpy.props.StringProperty()
+    is_world: bpy.props.BoolProperty()
     linked: bpy.props.BoolProperty()
     has_nodes: bpy.props.BoolProperty()
     object_count: bpy.props.IntProperty()
@@ -56,8 +57,9 @@ class BLENDERTOOLBAR_MATERIALS_PG_live_browser(bpy.types.PropertyGroup):
 class BLENDERTOOLBAR_MATERIALS_UL_live_materials(bpy.types.UIList):
     def draw_item(self, context, layout, data, item, icon, active_data, active_propname, index):
         row = layout.split(factor=0.88)
-        row.label(text=item.name, icon='MATERIAL')
-        row.label(text=str(item.object_count))
+        row.label(text=item.name, icon='WORLD' if item.is_world else 'MATERIAL')
+        if not item.is_world:
+            row.label(text=str(item.object_count))
 
     filter_items = BLENDERTOOLBAR_MATERIALS_UL_scene_materials.filter_items
 
@@ -88,11 +90,14 @@ class BLENDERTOOLBAR_MATERIALS_PT_live_browser(bpy.types.Panel):
     def draw(self, context):
         layout = self.layout
         settings = getattr(context.screen, LIVE_SETTINGS)
-        layout.label(text='Click a material to edit its original nodes.')
+        layout.label(text='Choose World or a material to edit its nodes.')
         layout.prop(settings, 'include_unused')
         layout.operator('blender_material_browser.refresh_live', icon='FILE_REFRESH')
         layout.operator('blender_material_browser.new_material', icon='ADD')
-        layout.operator('blender_material_browser.apply_selected', icon='CHECKMARK')
+        apply_row = layout.row()
+        apply_row.enabled = (0 <= settings.selected < len(settings.entries)
+                             and not settings.entries[settings.selected].is_world)
+        apply_row.operator('blender_material_browser.apply_selected', icon='CHECKMARK')
         column = layout.column()
         column.enabled = settings.scene_id == str(context.scene.as_pointer())
         column.template_list('BLENDERTOOLBAR_MATERIALS_UL_live_materials', '', settings,
