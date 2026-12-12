@@ -2,7 +2,8 @@
 
 import bpy
 from bpy.app.handlers import persistent
-from ._shared import floating
+from . import window_size
+from ._shared import floating, native_windows
 
 _fit_jobs = {}
 _graph_labels = {}
@@ -303,6 +304,10 @@ def _open_material_graph(context, material_id, viewport_id):
     previous = {w.as_pointer() for w in context.window_manager.windows}
     for key in set(_graph_labels) - previous:
         _graph_labels.pop(key, None)
+    try:
+        native_before = native_windows.process_windows()
+    except OSError:
+        native_before = set()
     with context.temp_override(area=viewport, region=region):
         result = bpy.ops.screen.area_dupli('INVOKE_DEFAULT')
     if 'FINISHED' not in result:
@@ -310,6 +315,13 @@ def _open_material_graph(context, material_id, viewport_id):
     window = next((w for w in context.window_manager.windows if w.as_pointer() not in previous), None)
     if window is None:
         return 'Blender did not expose the new Shader Editor window'
+    if native_before:
+        try:
+            handles = native_windows.process_windows() - native_before
+            if len(handles) == 1:
+                window_size.track(window, handles.pop())
+        except (OSError, ValueError) as error:
+            print(f'Material Browser: could not size the window: {error}')
     area = window.screen.areas[0]
     with context.temp_override(window=window, area=area):
         area.ui_type = 'ShaderNodeTree'

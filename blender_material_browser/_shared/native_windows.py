@@ -17,6 +17,8 @@ def _api():
     api.SetWindowPos.argtypes = (wintypes.HWND, wintypes.HWND, ctypes.c_int, ctypes.c_int,
                                  ctypes.c_int, ctypes.c_int, wintypes.UINT)
     api.IsWindow.argtypes = (wintypes.HWND,)
+    api.IsIconic.argtypes = (wintypes.HWND,)
+    api.IsZoomed.argtypes = (wintypes.HWND,)
     api.GetWindowTextLengthW.argtypes = (wintypes.HWND,)
     api.GetWindowTextW.argtypes = (wintypes.HWND, wintypes.LPWSTR, ctypes.c_int)
     api.SetWindowTextW.argtypes = (wintypes.HWND, wintypes.LPCWSTR)
@@ -43,6 +45,22 @@ def process_windows() -> set[int]:
     if not api.EnumWindows(visit, 0):
         raise ctypes.WinError(ctypes.get_last_error())
     return found
+
+
+def client_size(handle: int) -> tuple[int, int] | None:
+    """Return the normal client size of a live process-owned frame."""
+    api = _api()
+    if api is None or not handle or not api.IsWindow(handle):
+        return None
+    pid = wintypes.DWORD()
+    api.GetWindowThreadProcessId(handle, ctypes.byref(pid))
+    if pid.value != os.getpid() or api.IsIconic(handle) or api.IsZoomed(handle):
+        return None
+    client = wintypes.RECT()
+    if not api.GetClientRect(handle, ctypes.byref(client)):
+        return None
+    width, height = client.right - client.left, client.bottom - client.top
+    return (width, height) if width > 0 and height > 0 else None
 
 
 def fit_client(handle: int, width: int, height: int) -> None:

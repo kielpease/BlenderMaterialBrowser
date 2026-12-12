@@ -1,13 +1,13 @@
 # Scene Materials
 
-Independent add-on, stable beta version **0.1.6**. The package/operator namespace
+Independent add-on, stable beta version **0.1.7**. The package/operator namespace
 remains `blender_material_browser`; BlenderToolbar is optional.
 
 ## Build and install
 
 Run `python scripts/build_addon.py` in the independent project, or
 `python scripts/build_tools.py --tool material_browser` in the toolbar repository.
-Install [blender_material_browser-0.1.6.zip](stable/blender_material_browser-0.1.6.zip) through Blender Preferences > Add-ons >
+Install [blender_material_browser-0.1.7.zip](stable/blender_material_browser-0.1.7.zip) through Blender Preferences > Add-ons >
 Install from Disk. Save your work and restart Blender after replacing the add-on.
 
 ## Use
@@ -22,6 +22,9 @@ Click a list row to edit the original material graph. Object selection, active
 object and active material slot are preserved. Each material is framed with nodes
 about **35% smaller** than the previous fit-to-view default; manual navigation
 remains available. Separate windows have independent list selections.
+
+On Windows, the browser opens about half as tall on first use. It remembers
+the window width and height after resizing and restores them on reopen.
 
 **Refresh Scene Materials** updates the list after adding, deleting or reassigning
 materials. **Include Unused Materials** also lists material datablocks not assigned
@@ -40,6 +43,6 @@ DEVELOPMENT_SETUP.md in the toolbar repository for checks.
 
 ## Approved stable snapshot
 
-Promoted on 2026-12-07. Download the ZIP and checksum in [stable/](stable/README.md).
+Promoted on 2026-12-12. Download the ZIP and checksum in [stable/](stable/README.md).
 The repository remains private. Runtime verification used Blender 5.2.5 LTS;
 exact 5.2.4 remains unverified.

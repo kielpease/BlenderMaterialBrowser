@@ -4,7 +4,7 @@ from contextlib import ExitStack
 import bpy
 from . import ui
 from ._shared import floating, ui as window_ui
-from . import actions
+from . import actions, window_size
 
 _resources = None
 
@@ -37,6 +37,9 @@ def register():
         resources.callback(bpy.app.handlers.load_pre.remove, actions.cancel_framing)
         resources.callback(actions.cancel_framing)
         resources.callback(floating.close_all)
+        bpy.app.handlers.load_pre.append(window_size.stop)
+        resources.callback(bpy.app.handlers.load_pre.remove, window_size.stop)
+        resources.callback(window_size.stop)
         floating.after_load()
         _resources = resources.pop_all()
 
