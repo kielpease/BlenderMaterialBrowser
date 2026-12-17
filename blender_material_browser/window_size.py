@@ -95,12 +95,12 @@ def _poll():
     return _INTERVAL if _windows else None
 
 
-def track(window, handle):
+def track(window, handle, initial_size=None):
     """Apply the initial or saved size, then watch this browser for manual resizes."""
     initial = native_windows.client_size(handle)
     if initial is None:
         return
-    width, height = initial
+    width, height = initial_size or initial
     size = _pending or _read_size() or (width, min(height, max(_MIN_FIRST_HEIGHT, round(height / 2))))
     native_windows.fit_client(handle, *size)
     _windows[window.as_pointer()] = _Window(handle, native_windows.client_size(handle) or size)

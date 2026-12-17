@@ -308,23 +308,33 @@ def _open_material_graph(context, material_id, viewport_id):
         native_before = native_windows.process_windows()
     except OSError:
         native_before = set()
+    source_scene, source_layer = context.scene, context.view_layer
+    initial_size = (viewport.width, viewport.height)
     with context.temp_override(area=viewport, region=region):
-        result = bpy.ops.screen.area_dupli('INVOKE_DEFAULT')
+        result = bpy.ops.wm.window_new_main('EXEC_DEFAULT')
     if 'FINISHED' not in result:
         return 'Blender could not open a Shader Editor window'
     window = next((w for w in context.window_manager.windows if w.as_pointer() not in previous), None)
     if window is None:
         return 'Blender did not expose the new Shader Editor window'
+    if window.parent is not None:
+        return 'Blender did not open an independent Shader Editor window'
+    window.scene, window.view_layer = source_scene, source_layer
     if native_before:
         try:
             handles = native_windows.process_windows() - native_before
             if len(handles) == 1:
-                window_size.track(window, handles.pop())
+                window_size.track(window, handles.pop(), initial_size=initial_size)
         except (OSError, ValueError) as error:
             print(f'Material Browser: could not size the window: {error}')
-    area = window.screen.areas[0]
+    area = max(window.screen.areas, key=lambda item: item.width * item.height)
     with context.temp_override(window=window, area=area):
         area.ui_type = 'ShaderNodeTree'
+        with context.temp_override(region=next(r for r in area.regions if r.type == 'WINDOW')):
+            if bpy.ops.screen.screen_full_area() != {'FINISHED'}:
+                return 'Blender could not maximize the Shader Editor'
+        area = window.screen.areas[0]
+    with context.temp_override(window=window, area=area):
         space = area.spaces.active
         space.tree_type = 'ShaderNodeTree'
         space.shader_type = 'OBJECT'

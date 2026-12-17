@@ -1,13 +1,13 @@
 # Scene Materials
 
-Independent add-on, stable beta version **0.1.7**. The package/operator namespace
+Independent add-on, stable beta version **0.1.8**. The package/operator namespace
 remains `blender_material_browser`; BlenderToolbar is optional.
 
 ## Build and install
 
 Run `python scripts/build_addon.py` in the independent project, or
 `python scripts/build_tools.py --tool material_browser` in the toolbar repository.
-Install [blender_material_browser-0.1.7.zip](stable/blender_material_browser-0.1.7.zip) through Blender Preferences > Add-ons >
+Install [blender_material_browser-0.1.8.zip](stable/blender_material_browser-0.1.8.zip) through Blender Preferences > Add-ons >
 Install from Disk. Save your work and restart Blender after replacing the add-on.
 
 ## Use
