@@ -1,5 +1,17 @@
 # Initial validation
 
+## 0.1.8 window host continuation — 2026-12-17
+
+Verified on Windows, Blender 5.2.5 LTS (`5f2fd03c4701`). The parentless main-window
+host maximizes its Shader Editor and retains the source scene/View Layer.
+Background runtime and independent GUI checks passed. The new sizing regression
+verifies pinned graph identity, source-area half-height first open, native resize
+persistence across close/reopen, and timer cleanup. Combined toolbar testing
+with RenderViewPRO passed actual Spacebar cycles before/inside focus. No stable
+promotion or remote publication is included. Exact 5.2.4/DPI coverage is open.
+
+## Earlier verification
+
 Verified on Blender 5.2.5 LTS (5f2fd03c4701), Windows. The source package identified
 in ORIGIN.json passed repeated independent registration with BlenderToolbar absent,
 combined registration of all three extracted tools, and toolbar optional routing
@@ -56,3 +68,8 @@ confirmed its RNA label, factory PNG format and preserved saved EXR format. The
 Use PNG button is removed from draw; its old operator remains internal for existing
 custom action compatibility. Renamer 0.1.4 is unchanged. Exact 5.2.4 and wider DPI/
 platform coverage remain unverified. Stable and portable layout are unchanged.
+
+## Stable promotion — 2026-12-17
+
+Owner-approved 0.1.8 stable archive: `blender_material_browser-0.1.8.zip`.
+SHA256: `467b8ac9eb40202c8fb20add791e79ec781f2c4f43b3942e179ea2fe158066d2`. The tested source is unchanged by promotion.

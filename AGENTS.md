@@ -18,3 +18,5 @@ new distribution decisions remain separate from normal development.
 
 The user approved the 0.1.3 stable archive under stable/ on 2026-11-30.
 Keep generated iteration ZIPs in ignored dist/; only approved stable snapshots belong in Git.
+
+The user approved 0.1.8 stable promotion and repository publication on 2026-12-17.
