@@ -1,6 +1,6 @@
-# Scene Materials 0.1.7
+# Scene Materials 0.1.8
 
-Install [blender_material_browser-0.1.7.zip](blender_material_browser-0.1.7.zip) through Blender Preferences > Add-ons > Install from Disk.
+Install [blender_material_browser-0.1.8.zip](blender_material_browser-0.1.8.zip) through Blender Preferences > Add-ons > Install from Disk.
 Enable the add-on and restart Blender.
 
 On Windows, the first browser window opens at about half its previous height.
