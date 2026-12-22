@@ -308,10 +308,7 @@ def _open_material_graph(context, material_id, viewport_id):
         native_before = native_windows.process_windows()
     except OSError:
         native_before = set()
-<<<<<<< HEAD
-=======
     source_scene, source_layer = context.scene, context.view_layer
->>>>>>> a8dd0ebd57da258594fd65b86c5b5d7f8787e146
     initial_size = (viewport.width, viewport.height)
     with context.temp_override(area=viewport, region=region):
         result = bpy.ops.wm.window_new_main('EXEC_DEFAULT')
@@ -327,17 +324,9 @@ def _open_material_graph(context, material_id, viewport_id):
         try:
             handles = native_windows.process_windows() - native_before
             if len(handles) == 1:
-<<<<<<< HEAD
-                window_size.track(window, handles.pop(), initial_size)
-        except (OSError, ValueError) as error:
-            print(f'Material Browser: could not size the window: {error}')
-    if window.parent is not None:
-        return 'Blender did not open an independent window'
-=======
                 window_size.track(window, handles.pop(), initial_size=initial_size)
         except (OSError, ValueError) as error:
             print(f'Material Browser: could not size the window: {error}')
->>>>>>> a8dd0ebd57da258594fd65b86c5b5d7f8787e146
     area = max(window.screen.areas, key=lambda item: item.width * item.height)
     with context.temp_override(window=window, area=area):
         area.ui_type = 'ShaderNodeTree'
