@@ -1,6 +1,7 @@
 """Check independent graph hosting, half-height sizing, and remembered dimensions."""
 
 import json
+import os
 from pathlib import Path
 import sys
 from time import monotonic
@@ -16,6 +17,10 @@ from blender_material_browser import actions, window_size
 from blender_material_browser._shared import native_windows
 
 bpy.context.preferences.use_preferences_save = False
+test_config = ROOT / 'dist/window-size-test-config.json'
+test_config.parent.mkdir(exist_ok=True)
+test_config.unlink(missing_ok=True)
+window_size._path = lambda: test_config
 source = bpy.context.window
 source.view_layer = source.scene.view_layers.new('Browser Source Layer')
 area = max(source.screen.areas, key=lambda a: a.width * a.height)
@@ -23,8 +28,14 @@ source_state = (source.screen.as_pointer(), tuple((a.as_pointer(), a.type) for a
 material = bpy.data.materials.new('Browser sizing fixture')
 material.use_nodes = True
 source.view_layer.objects.active = source.scene.objects.get('Cube')
-source.view_layer.objects.active.data.materials.clear()
-source.view_layer.objects.active.data.materials.append(material)
+obj = source.view_layer.objects.active
+if obj is None:
+    mesh = bpy.data.meshes.new('Browser sizing fixture mesh')
+    obj = bpy.data.objects.new('Browser sizing fixture object', mesh)
+    source.scene.collection.objects.link(obj)
+    source.view_layer.objects.active = obj
+obj.data.materials.clear()
+obj.data.materials.append(material)
 report = {'passed': False, 'blender': bpy.app.version_string, 'checks': []}
 
 
@@ -76,6 +87,7 @@ def scenario():
     yield from wait(lambda: not window_size._windows)
     package.unregister()
     assert not actions._fit_jobs and not bpy.app.timers.is_registered(window_size._poll)
+    test_config.unlink(missing_ok=True)
     report['checks'].append('Resize persisted across close/reopen; source editor untouched; timers released')
     report['passed'] = True
 
@@ -95,6 +107,8 @@ def tick():
     (ROOT / 'dist').mkdir(exist_ok=True)
     (ROOT / 'dist/window-size-verification.json').write_text(json.dumps(report, indent=2), encoding='utf-8')
     print('WINDOW_SIZE_RESULT', json.dumps(report), flush=True)
+    if not report['passed']:
+        os._exit(1)
     bpy.ops.wm.quit_blender()
     return None
 

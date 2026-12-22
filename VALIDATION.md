@@ -1,5 +1,20 @@
 # Initial validation
 
+## 0.1.8 conflict resolution verification — 2026-12-22
+
+Resolved the committed `actions.py` and `window_size.py` conflict markers on
+`dev/material-browser-conflict-resolution`. Compared the resulting Python files
+with the approved 0.1.8 ZIP: all package source files match. In
+particular, graph creation performs one fullscreen-area operation and refreshes
+under the target-window context, avoiding a `context.screen is None` failure.
+
+On Windows, Blender 5.2.5 LTS (`5f2fd03c4701`), Python syntax compilation,
+`tests/blender_runtime.py`, and the targeted `tests/blender_window_size_gui.py`
+passed. The GUI check covers first-open dimensions, persisted resize across
+close/reopen, source-context preservation, and timer cleanup. The test now uses
+an isolated ignored config and writes a JSON result with a nonzero process exit
+on failure. Exact Blender 5.2.4 and wider platform/DPI coverage remain unverified.
+
 ## 0.1.8 window host continuation — 2026-12-17
 
 Verified on Windows, Blender 5.2.5 LTS (`5f2fd03c4701`). The parentless main-window

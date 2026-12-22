@@ -342,15 +342,9 @@ def _open_material_graph(context, material_id, viewport_id):
         space.node_tree = material.node_tree if material else None
         space.show_region_ui = True
         space.show_region_toolbar = False
-        graph_region = next(r for r in area.regions if r.type == 'WINDOW')
-        with context.temp_override(region=graph_region):
-            if bpy.ops.screen.screen_full_area() != {'FINISHED'}:
-                return 'Blender could not expand the Shader Editor in its window'
-        area = window.screen.areas[0]
-        with context.temp_override(area=area):
-            _track_graph(window, area, material)
-            _graph_labels[window.as_pointer()]['source_window'] = source_window
-            _fit_jobs[window.as_pointer()]['show_browser'] = True
-            refresh_live_browser(context)
+        _track_graph(window, area, material)
+        _graph_labels[window.as_pointer()]['source_window'] = source_window
+        _fit_jobs[window.as_pointer()]['show_browser'] = True
+        refresh_live_browser(context)
     area.tag_redraw()
     return None
