@@ -279,6 +279,17 @@ def open_material_graph(context, material_id, viewport_id):
 def open_scene_materials(context):
     """Open the live scene editor directly, including scenes without materials."""
     try:
+        live = {window.as_pointer(): window for window in context.window_manager.windows}
+        for key, entry in tuple(_graph_labels.items()):
+            if not entry.get('scene_browser') or key not in live:
+                continue
+            handle = entry.get('native_handle', 0)
+            if handle:
+                try:
+                    native_windows.focus(handle)
+                except (OSError, ValueError) as error:
+                    print(f'Material Browser: existing window could not be focused: {error}')
+            return None
         with floating.invocation_context(context) as source:
             if bpy.app.background or source.window is None:
                 return 'Scene Materials requires an interactive Blender window'
@@ -286,13 +297,15 @@ def open_scene_materials(context):
             active = source.active_object.active_material if source.active_object else None
             material = active if active in available else next(iter(available), None)
             area = max(source.screen.areas, key=lambda item: item.width * item.height)
-            return _open_material_graph(source, str(material.as_pointer()) if material else '', str(area.as_pointer()))
+            return _open_material_graph(source, str(material.as_pointer()) if material else '',
+                                        str(area.as_pointer()), scene_browser=True)
     except (ValueError, RuntimeError) as error:
         return str(error)
 
 
-def _open_material_graph(context, material_id, viewport_id):
+def _open_material_graph(context, material_id, viewport_id, scene_browser=False):
     source_window = context.window.as_pointer() if context.window else None
+    source_native_handle = native_windows.foreground_window()
     material = next((mat for mat in bpy.data.materials if str(mat.as_pointer()) == material_id), None)
     if material_id and (material is None or material.node_tree is None):
         return 'The material is unavailable or does not have a node graph'
@@ -320,11 +333,14 @@ def _open_material_graph(context, material_id, viewport_id):
     if window.parent is not None:
         return 'Blender did not open an independent Shader Editor window'
     window.scene, window.view_layer = source_scene, source_layer
+    native_handle = 0
     if native_before:
         try:
             handles = native_windows.process_windows() - native_before
             if len(handles) == 1:
-                window_size.track(window, handles.pop(), initial_size=initial_size)
+                native_handle = handles.pop()
+                window_size.track(window, native_handle, initial_size=initial_size,
+                                  center_on=source_native_handle)
         except (OSError, ValueError) as error:
             print(f'Material Browser: could not size the window: {error}')
     area = max(window.screen.areas, key=lambda item: item.width * item.height)
@@ -344,6 +360,8 @@ def _open_material_graph(context, material_id, viewport_id):
         space.show_region_toolbar = False
         _track_graph(window, area, material)
         _graph_labels[window.as_pointer()]['source_window'] = source_window
+        _graph_labels[window.as_pointer()]['native_handle'] = native_handle
+        _graph_labels[window.as_pointer()]['scene_browser'] = scene_browser
         _fit_jobs[window.as_pointer()]['show_browser'] = True
         refresh_live_browser(context)
     area.tag_redraw()

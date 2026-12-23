@@ -12,6 +12,10 @@ bpy.context.preferences.use_preferences_save = False
 module = importlib.import_module(PACKAGE)
 module.register()
 host = importlib.import_module(PACKAGE + '._shared.floating')
+actions = importlib.import_module(PACKAGE + '.actions')
+native = importlib.import_module(PACKAGE + '._shared.native_windows')
+source_handles = native.process_windows()
+source_native_handle = next(iter(source_handles)) if len(source_handles) == 1 else 0
 source = bpy.context.window
 area = next(a for a in source.screen.areas if a.type == 'VIEW_3D')
 region = next(r for r in area.regions if r.type == 'WINDOW')
@@ -27,7 +31,12 @@ def tick():
     try:
         with bpy.context.temp_override(window=source, area=area, region=region):
             if phase == 0:
-                assert getattr(getattr(bpy.ops, PACKAGE), 'open')('INVOKE_DEFAULT') == {'FINISHED'}
+                original_foreground = native.foreground_window
+                native.foreground_window = lambda: source_native_handle
+                try:
+                    assert getattr(getattr(bpy.ops, PACKAGE), 'open')('INVOKE_DEFAULT') == {'FINISHED'}
+                finally:
+                    native.foreground_window = original_foreground
             elif phase == 1:
                 assert not host._windows and not host._canvases
                 panel = next(w for w in bpy.context.window_manager.windows if w != source)
@@ -38,6 +47,26 @@ def tick():
                 assert panel.screen.blender_material_browser.include_unused
                 sidebar = next(r for r in panel.screen.areas[0].regions if r.type == 'UI')
                 assert sidebar.width > 1 and sidebar.alignment == 'RIGHT'
+                browser_entry = actions._graph_labels[panel.as_pointer()]
+                assert browser_entry['scene_browser']
+                if browser_entry['native_handle'] and source_native_handle:
+                    source_rect = native.window_rect(source_native_handle)
+                    panel_rect = native.window_rect(browser_entry['native_handle'])
+                    source_center = ((source_rect[0] + source_rect[2]) / 2,
+                                     (source_rect[1] + source_rect[3]) / 2)
+                    panel_center = ((panel_rect[0] + panel_rect[2]) / 2,
+                                    (panel_rect[1] + panel_rect[3]) / 2)
+                    assert all(abs(a - b) <= 2 for a, b in zip(source_center, panel_center))
+                if browser_entry['native_handle'] and len(source_handles) == 1:
+                    focus_calls = []
+                    original_focus = native.focus
+                    native.focus = lambda handle: focus_calls.append(handle) or True
+                    try:
+                        assert getattr(getattr(bpy.ops, PACKAGE), 'open')('INVOKE_DEFAULT') == {'FINISHED'}
+                    finally:
+                        native.focus = original_focus
+                    assert len(actions._graph_labels) == 1
+                    assert focus_calls == [browser_entry['native_handle']]
             elif phase == 2:
                 panel = next(w for w in bpy.context.window_manager.windows if w != source)
                 with bpy.context.temp_override(window=panel, area=panel.screen.areas[0]):

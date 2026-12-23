@@ -1,5 +1,21 @@
 # Initial validation
 
+## 0.1.9 release verification - 2026-12-23
+
+Approved repeated-launch handling and initial window placement. A second
+Scene Materials launch reuses its live browser and requests focus without
+changing its position. On Windows, a newly created browser is centered over the
+invoking Blender window, while the existing half-height and saved-size behavior
+remains intact.
+
+On Windows, Blender 5.2.5 LTS (`5f2fd03c4701`): background registration/runtime,
+independent GUI lifecycle and singleton checks, window-size GUI checks for
+first-open dimensions and persisted resize, and live-browser GUI checks passed.
+The GUI test verifies that the new browser's native frame is centered on the
+source Blender frame. Exact 5.2.4 and other platform/DPI combinations remain
+unverified. The stable archive is byte-for-byte identical to the validated
+development build. SHA-256: `b7ba6a78d6b217967345e787f6960e6ef2d4612f93988cfa22f5e1ea958aa706`.
+
 ## 0.1.8 conflict resolution verification — 2026-12-22
 
 Resolved the committed `actions.py` and `window_size.py` conflict markers on

@@ -1,20 +1,23 @@
 # Scene Materials
 
-Independent add-on, stable beta version **0.1.8**. The package/operator namespace
+Independent add-on, stable beta version **0.1.9**. The package/operator namespace
 remains `blender_material_browser`; BlenderToolbar is optional.
 
 ## Build and install
 
 Run `python scripts/build_addon.py` in the independent project, or
 `python scripts/build_tools.py --tool material_browser` in the toolbar repository.
-Install [blender_material_browser-0.1.8.zip](stable/blender_material_browser-0.1.8.zip) through Blender Preferences > Add-ons >
+Install [blender_material_browser-0.1.9.zip](stable/blender_material_browser-0.1.9.zip) through Blender Preferences > Add-ons >
 Install from Disk. Save your work and restart Blender after replacing the add-on.
 
 ## Use
 
 Press F3 and search **Scene Materials**, or use the toolbar's Materials button.
 It opens the live Shader Editor directly, with the Scene Materials list on the
-right. The active object's material is preferred, then an available scene material.
+right. On Windows, the first launch centers it over the Blender window; launching
+it again requests focus without changing its position. Other platforms reuse it
+without creating a duplicate. The active object's material is preferred, then an
+available scene material.
 The list includes the current scene World. Select its row to edit the World shader.
 A scene without a World or material graphs opens an empty editor.
 

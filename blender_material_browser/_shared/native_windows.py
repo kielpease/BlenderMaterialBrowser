@@ -19,6 +19,13 @@ def _api():
     api.IsWindow.argtypes = (wintypes.HWND,)
     api.IsIconic.argtypes = (wintypes.HWND,)
     api.IsZoomed.argtypes = (wintypes.HWND,)
+    api.ShowWindow.argtypes = (wintypes.HWND, ctypes.c_int)
+    api.ShowWindow.restype = wintypes.BOOL
+    api.BringWindowToTop.argtypes = (wintypes.HWND,)
+    api.BringWindowToTop.restype = wintypes.BOOL
+    api.SetForegroundWindow.argtypes = (wintypes.HWND,)
+    api.SetForegroundWindow.restype = wintypes.BOOL
+    api.GetForegroundWindow.restype = wintypes.HWND
     api.GetWindowTextLengthW.argtypes = (wintypes.HWND,)
     api.GetWindowTextW.argtypes = (wintypes.HWND, wintypes.LPWSTR, ctypes.c_int)
     api.SetWindowTextW.argtypes = (wintypes.HWND, wintypes.LPCWSTR)
@@ -80,6 +87,74 @@ def fit_client(handle: int, width: int, height: int) -> None:
     if not api.SetWindowPos(handle, None, 0, 0, width + frame_x, height + frame_y,
                             0x0002 | 0x0004 | 0x0010):  # NOMOVE | NOZORDER | NOACTIVATE
         raise ctypes.WinError(ctypes.get_last_error())
+
+
+def foreground_window() -> int:
+    """Return the foreground frame only when it belongs to this Blender process."""
+    api = _api()
+    if api is None:
+        return 0
+    handle = int(api.GetForegroundWindow() or 0)
+    if not handle or not api.IsWindow(handle):
+        return 0
+    pid = wintypes.DWORD()
+    api.GetWindowThreadProcessId(handle, ctypes.byref(pid))
+    return handle if pid.value == os.getpid() else 0
+
+
+def window_rect(handle: int) -> tuple[int, int, int, int] | None:
+    """Return screen coordinates for a live window owned by this process."""
+    api = _api()
+    if api is None or not handle or not api.IsWindow(handle):
+        return None
+    pid = wintypes.DWORD()
+    api.GetWindowThreadProcessId(handle, ctypes.byref(pid))
+    if pid.value != os.getpid():
+        return None
+    rect = wintypes.RECT()
+    if not api.GetWindowRect(handle, ctypes.byref(rect)):
+        raise ctypes.WinError(ctypes.get_last_error())
+    return rect.left, rect.top, rect.right, rect.bottom
+
+
+def center_client(handle: int, relative_to: int, width: int, height: int) -> tuple[int, int] | None:
+    """Size and center a new owned frame over the invoking Blender frame."""
+    api = _api()
+    if api is None or not handle or not relative_to or not api.IsWindow(handle) or not api.IsWindow(relative_to):
+        return None
+    pid, source_pid = wintypes.DWORD(), wintypes.DWORD()
+    api.GetWindowThreadProcessId(handle, ctypes.byref(pid))
+    api.GetWindowThreadProcessId(relative_to, ctypes.byref(source_pid))
+    if pid.value != os.getpid() or source_pid.value != os.getpid():
+        raise ValueError('Both panel windows must belong to this Blender process')
+    client, outer, source = wintypes.RECT(), wintypes.RECT(), wintypes.RECT()
+    if (not api.GetClientRect(handle, ctypes.byref(client))
+            or not api.GetWindowRect(handle, ctypes.byref(outer))
+            or not api.GetWindowRect(relative_to, ctypes.byref(source))):
+        raise ctypes.WinError(ctypes.get_last_error())
+    frame_x = outer.right - outer.left - client.right
+    frame_y = outer.bottom - outer.top - client.bottom
+    outer_width, outer_height = width + frame_x, height + frame_y
+    x = (source.left + source.right - outer_width) // 2
+    y = (source.top + source.bottom - outer_height) // 2
+    if not api.SetWindowPos(handle, None, x, y, outer_width, outer_height, 0x0004 | 0x0010):
+        raise ctypes.WinError(ctypes.get_last_error())
+    return width, height
+
+
+def focus(handle: int) -> bool:
+    """Restore and foreground one live window owned by this Blender process."""
+    api = _api()
+    if api is None or not handle or not api.IsWindow(handle):
+        return False
+    pid = wintypes.DWORD()
+    api.GetWindowThreadProcessId(handle, ctypes.byref(pid))
+    if pid.value != os.getpid():
+        raise ValueError('The panel window no longer belongs to this Blender process')
+    api.ShowWindow(handle, 9 if api.IsIconic(handle) else 5)  # SW_RESTORE / SW_SHOW
+    api.BringWindowToTop(handle)
+    api.SetForegroundWindow(handle)
+    return int(api.GetForegroundWindow() or 0) == handle
 
 
 def window_title(handle: int) -> str | None:
