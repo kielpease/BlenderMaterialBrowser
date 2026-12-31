@@ -3,8 +3,10 @@
 import bpy
 from ._shared import floating
 from ._shared.editors import open_properties
-from .actions import (apply_selected_material, new_material, scene_materials, open_material_graph, graph_label,
-                      choose_live_material, refresh_live_browser, LIVE_SETTINGS, is_graph_browser)
+from .actions import (apply_selected_material, prepare_material_assignment, new_material,
+                      scene_materials, open_material_graph, graph_label,
+                      choose_live_material, refresh_live_browser, preview_material,
+                      LIVE_SETTINGS, is_graph_browser)
 
 
 def draw_material_header(self, context):
@@ -94,14 +96,22 @@ class BLENDERTOOLBAR_MATERIALS_PT_live_browser(bpy.types.Panel):
         layout.prop(settings, 'include_unused')
         layout.operator('blender_material_browser.refresh_live', icon='FILE_REFRESH')
         layout.operator('blender_material_browser.new_material', icon='ADD')
-        apply_row = layout.row()
-        apply_row.enabled = (0 <= settings.selected < len(settings.entries)
-                             and not settings.entries[settings.selected].is_world)
-        apply_row.operator('blender_material_browser.apply_selected', icon='CHECKMARK')
+        assignment = layout.column(align=True)
+        assignment.operator_context = 'INVOKE_DEFAULT'
+        assignment.enabled = (0 <= settings.selected < len(settings.entries)
+                              and not settings.entries[settings.selected].is_world)
+        assignment.operator('blender_material_browser.apply_selected', icon='CHECKMARK')
+        assignment.operator('blender_material_browser.apply_entire_object', icon='MESH_DATA')
         column = layout.column()
         column.enabled = settings.scene_id == str(context.scene.as_pointer())
         column.template_list('BLENDERTOOLBAR_MATERIALS_UL_live_materials', '', settings,
                              'entries', settings, 'selected', rows=12)
+        material = preview_material(context, settings)
+        if material is not None:
+            header, body = layout.panel('material_preview', default_closed=True)
+            header.label(text='Preview')
+            if body is not None:
+                body.template_preview(material, show_buttons=True)
         layout.label(text=f'Editing: {graph_label(context) or "Choose a material"}')
         if not column.enabled:
             layout.label(text='Scene changed; refresh the list.', icon='ERROR')
@@ -127,23 +137,55 @@ class BLENDERTOOLBAR_MATERIALS_OT_new_material(bpy.types.Operator):
         return {'FINISHED'}
 
 
-class BLENDERTOOLBAR_MATERIALS_OT_apply_selected(bpy.types.Operator):
-    bl_idname = 'blender_material_browser.apply_selected'
-    bl_label = 'Apply to Selected Objects'
+class _ApplyMaterial:
     bl_options = {'UNDO'}
+    entire_object = False
 
     @classmethod
     def poll(cls, context):
         return is_graph_browser(context)
 
-    def execute(self, context):
+    def invoke(self, context, event):
         try:
-            count = apply_selected_material(context)
+            _, _, warnings, _ = prepare_material_assignment(context, entire_object=self.entire_object)
         except (ValueError, RuntimeError) as error:
             self.report({'WARNING'}, str(error))
             return {'CANCELLED'}
-        self.report({'INFO'}, f'Applied material to {count} object(s)')
+        if warnings:
+            message = warnings[0]
+            if len(warnings) > 1:
+                message += f' {len(warnings) - 1} more UV compatibility warning(s).'
+            return context.window_manager.invoke_confirm(
+                self, event, title='Missing UV Maps', message=message,
+                confirm_text='Apply Anyway', icon='WARNING', translate=False)
+        return self.execute(context)
+
+    def execute(self, context):
+        warnings = []
+        try:
+            count = apply_selected_material(
+                context, entire_object=self.entire_object, warn=warnings.append)
+        except (ValueError, RuntimeError) as error:
+            self.report({'WARNING'}, str(error))
+            return {'CANCELLED'}
+        for warning in warnings:
+            self.report({'WARNING'}, warning)
+        if not warnings:
+            self.report({'INFO'}, f'Applied material to {count} object(s)')
         return {'FINISHED'}
+
+
+class BLENDERTOOLBAR_MATERIALS_OT_apply_selected(_ApplyMaterial, bpy.types.Operator):
+    bl_idname = 'blender_material_browser.apply_selected'
+    bl_label = 'Apply to Active Material Slot'
+    bl_description = 'Replace the active material slot on each selected object'
+
+
+class BLENDERTOOLBAR_MATERIALS_OT_apply_entire_object(_ApplyMaterial, bpy.types.Operator):
+    bl_idname = 'blender_material_browser.apply_entire_object'
+    bl_label = 'Apply to Entire Object'
+    bl_description = 'Apply the material to every face on selected meshes, keeping their material slots'
+    entire_object = True
 
 
 def _refresh_materials(self, context):
@@ -204,5 +246,6 @@ class BLENDERTOOLBAR_MATERIALS_OT_full_properties(bpy.types.Operator):
 CLASSES = (BLENDERTOOLBAR_MATERIALS_PG_material_entry, BLENDERTOOLBAR_MATERIALS_UL_scene_materials,
            BLENDERTOOLBAR_MATERIALS_PG_live_browser, BLENDERTOOLBAR_MATERIALS_UL_live_materials,
            BLENDERTOOLBAR_MATERIALS_OT_refresh_live, BLENDERTOOLBAR_MATERIALS_OT_new_material,
-           BLENDERTOOLBAR_MATERIALS_OT_apply_selected, BLENDERTOOLBAR_MATERIALS_PT_live_browser,
+           BLENDERTOOLBAR_MATERIALS_OT_apply_selected, BLENDERTOOLBAR_MATERIALS_OT_apply_entire_object,
+           BLENDERTOOLBAR_MATERIALS_PT_live_browser,
            BLENDERTOOLBAR_MATERIALS_OT_open_material_nodes, BLENDERTOOLBAR_MATERIALS_OT_scene_materials, BLENDERTOOLBAR_MATERIALS_OT_full_properties)

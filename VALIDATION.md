@@ -1,5 +1,42 @@
 # Initial validation
 
+## Scene Materials 0.1.13 release verification
+
+The owner approved the development ZIP after testing a MaxToBlender-converted
+scene. On Windows with Blender 5.2.5 LTS (`5f2fd03c4701`), the rebuilt ZIP
+matched the approved download byte for byte. Background registration and
+material assignment passed from the extracted package. Independent GUI,
+live-browser and window-size checks passed. Exact 5.2.4 and wider platform and
+DPI coverage remain unverified.
+
+SHA-256: `9106c4d7c30c8082fc46ea3f21b990f411ccadf4b69b8e57aa480615d0cac3c7`.
+
+## Material assignment and UV compatibility development verification
+
+On Windows with Blender 5.2.5 LTS (`5f2fd03c4701`), the independent runtime and
+GUI checks, live browser GUI check, and `tests/blender_material_assignment.py`
+passed. Assignment coverage includes native and named-UV shader graphs, nested
+and reused groups, multiple selected objects, shared material and mesh data,
+single- and multi-material meshes, unused, empty and missing slots, and meshes
+with missing, matching or multiple UV layers.
+
+A disposable GUI smoke test built both named and active-render UV materials
+using the adjacent MaxToBlender bitmap builder. In the browser, Escape canceled
+the UV confirmation before assignment, confirming applied the named material,
+and the portable material applied without a missing-name prompt.
+
+The normal add-on build script produced the development ZIP from a temporary
+checkout copy because the existing ignored distribution path was read-only in
+the session. The checked-in 0.1.9 stable archive retained its recorded SHA-256.
+No release was cut.
+
+In the 0.1.10 scene report, the first apply on a slotless plane added the
+material in Properties, while the second turned the plane blue in Material
+Preview. The follow-up uses object linkage immediately for newly created
+slots, matching the existing-slot path. The assignment test checks the
+evaluated face material on the first apply and verifies reapplying adds
+neither a material user nor a slot.
+
 ## 0.1.9 release verification - 2026-12-23
 
 Approved repeated-launch handling and initial window placement. A second

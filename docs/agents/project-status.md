@@ -1,5 +1,23 @@
 ﻿# Project status
 
+## Material assignment and UV compatibility
+
+- Development ZIPs in `dist/` use the next version number and the standard
+  filename `blender_material_browser-<version>.zip`.
+
+- Development branch: `dev/material-assignment-uv-compatibility`, based on
+  stable `main` at `0533bd6` (0.1.9).
+- Active-slot assignment keeps its operator ID and reports unused mesh slots.
+  The entire-object action replaces face-used slot materials through object-linked
+  assignments, preserving polygon indices and slot structure.
+- Assignment checks explicit UV Map names recursively in shader groups and
+  offers Apply Anyway or Cancel for mismatches. Empty UV Map names and standard
+  render UV coordinates do not require a particular layer name.
+- UV layer copying is deferred. The add-on preserves the UV layers and material
+  graphs and runs independently of MaxToBlender.
+- The owner approved 0.1.13 after testing a MaxToBlender-converted scene.
+  See `VALIDATION.md` for checks and `stable/` for the approved package.
+
 ## Material Browser conflict resolution
 
 - Development branch: `dev/material-browser-conflict-resolution`, based on `main` at `e7aad11`.

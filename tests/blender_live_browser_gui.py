@@ -64,6 +64,7 @@ def tick():
                     assert 0.95 < ratio < 1.05, ratio
                     settings.selected = next(i for i, item in enumerate(settings.entries) if item.name == materials[1].name)
                     assert bpy.context.space_data.node_tree == materials[1].node_tree
+                    assert actions.preview_material(bpy.context, settings) == materials[1]
                     assert bpy.context.space_data.pin
                     node = next(n for n in bpy.context.space_data.node_tree.nodes if n.type == 'BSDF_PRINCIPLED')
                     node.inputs['Roughness'].default_value = 0.173

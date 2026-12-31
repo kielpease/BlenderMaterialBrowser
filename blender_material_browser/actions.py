@@ -32,6 +32,20 @@ def graph_label(context):
     return None
 
 
+def preview_material(context, settings):
+    """Return the selected material when its original graph is open in the browser."""
+    if settings.scene_id != str(context.scene.as_pointer()):
+        return None
+    if not 0 <= settings.selected < len(settings.entries):
+        return None
+    item = settings.entries[settings.selected]
+    if item.is_world:
+        return None
+    tree = context.space_data.node_tree
+    return next((material for material in bpy.data.materials
+                 if str(material.as_pointer()) == item.material_id and material.node_tree == tree), None)
+
+
 def _frame_graphs():
     """Wait for native node dimensions to exist before fitting the graph."""
     for key, job in list(_fit_jobs.items()):
@@ -229,8 +243,26 @@ def new_material(context, name):
     refresh_live_browser(context)
 
 
-def apply_selected_material(context):
-    """Assign the selected material datablock to editable source objects."""
+def required_uv_maps(tree):
+    """Collect explicit UV Map node names, visiting each shared group once."""
+    required = set()
+    visited = set()
+    pending = [tree] if tree is not None else []
+    while pending:
+        tree = pending.pop()
+        if tree.as_pointer() in visited:
+            continue
+        visited.add(tree.as_pointer())
+        for node in tree.nodes:
+            if node.bl_idname == 'ShaderNodeUVMap' and node.uv_map:
+                required.add(node.uv_map)
+            elif node.type == 'GROUP' and node.node_tree is not None:
+                pending.append(node.node_tree)
+    return required
+
+
+def prepare_material_assignment(context, *, entire_object=False):
+    """Resolve the source selection, slot changes and warnings before editing."""
     settings = getattr(context.screen, LIVE_SETTINGS)
     if settings.scene_id != str(context.scene.as_pointer()) or not 0 <= settings.selected < len(settings.entries):
         raise ValueError('Choose a material in the browser first')
@@ -250,21 +282,62 @@ def apply_selected_material(context):
             raise ValueError('Switch the source viewport to Object Mode first')
         objects = [obj for obj in source.view_layer.objects
                    if obj.is_editable and obj.select_get(view_layer=source.view_layer)
-                   and hasattr(obj.data, 'materials')]
+                   and hasattr(obj.data, 'materials')
+                   and (not entire_object or obj.type == 'MESH')]
         if not objects:
+            if entire_object:
+                raise ValueError('Select an editable mesh in the source viewport')
             raise ValueError('Select an editable object that supports materials in the source viewport')
         if any(not obj.material_slots and (not obj.data.is_editable or obj.data.users > 1)
                for obj in objects):
             raise ValueError('A selected object needs a material slot on editable, single-user data first')
-        for obj in objects:
-            if obj.material_slots:
-                slot = obj.material_slots[obj.active_material_index]
-                slot.link = 'OBJECT'
-                slot.material = material
-            else:
-                obj.data.materials.append(material)
+    required = required_uv_maps(material.node_tree)
+    compatibility_warnings = []
+    slot_warnings = []
+    targets = []
+    for obj in objects:
+        slot_count = len(obj.material_slots)
+        active = obj.active_material_index
+        indices = (active,) if slot_count else ()
+        if obj.type == 'MESH':
+            available = set(obj.data.uv_layers.keys())
+            uv_list = ', '.join(repr(name) for name in sorted(available))
+            uv_details = f'only contains {uv_list}' if available else 'has no UV maps'
+            for name in sorted(required - available):
+                compatibility_warnings.append(
+                    f"Material {material.name!r} requires UV map {name!r}, but object "
+                    f"{obj.name!r} {uv_details}. The material may render incorrectly.")
+
+            used = {face.material_index for face in obj.data.polygons}
+            if slot_count and entire_object and used:
+                # Replace the slots referenced by faces. Preserve polygon indices and
+                # unused slots, including on meshes shared with unselected objects.
+                indices = sorted(used) if max(used) < slot_count else range(slot_count)
+            elif not entire_object and (active if slot_count else 0) not in used:
+                slot_warnings.append(
+                    f"Material slot {active + 1 if slot_count else 1} on {obj.name!r} "
+                    "has no mesh faces assigned to it.")
+        targets.append((obj, indices))
+    return material, targets, compatibility_warnings, slot_warnings
+
+
+def apply_selected_material(context, *, entire_object=False, warn=None):
+    """Assign the original datablock without changing polygon indices."""
+    material, targets, compatibility_warnings, slot_warnings = prepare_material_assignment(
+        context, entire_object=entire_object)
+    if warn is not None:
+        for warning in compatibility_warnings + slot_warnings:
+            warn(warning)
+    for obj, indices in targets:
+        if not obj.material_slots:
+            obj.data.materials.append(None)
+            indices = (0,)
+        for index in indices:
+            slot = obj.material_slots[index]
+            slot.link = 'OBJECT'
+            slot.material = material
     refresh_live_browser(context)
-    return len(objects)
+    return len(targets)
 
 
 def open_material_graph(context, material_id, viewport_id):
